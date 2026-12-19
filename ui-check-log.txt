@@ -1,0 +1,6 @@
+rows: 24
+btn: Booking…
+Booking failed (422 slot_not_offered): SERVICE-0001 is only offered at 11:00, not 15:30
+Confirmed: BOOKING-0001 · SERVICE-0001 at 11:00
+Could not load services (503): Mock server is unavailable Retry
+errors: []

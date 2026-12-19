@@ -1,0 +1,48 @@
+Task 03 – mock API validation run (synthetic data only)
+
+[T01] Normal input
+  expected: GET /services returns 200 with 24 valid records, 0 rejected; UI states loading -> success
+  observed: states loading -> success; 24 records; 0 rejected
+  result:   PASS
+
+[T02] Missing or empty input
+  expected: Empty server response gives 200 with 0 records; UI states loading -> empty; no error thrown
+  observed: states loading -> empty
+  result:   PASS
+
+[T03] Constraint violation
+  expected: Booking SERVICE-0001 (offered 11:00) at 15:30 is rejected with 422 slot_not_offered; UI states submitting -> error; no booking stored
+  observed: states submitting -> error; status 422 slot_not_offered; bookings stored: 0
+  result:   PASS
+
+[T04] Valid booking, then duplicate
+  expected: First booking returns 201 confirmed (BOOKING-0001); same service+slot again returns 409 slot_taken
+  observed: 1st: confirmed BOOKING-0001; 2nd: error 409 slot_taken
+  result:   PASS
+
+[T05] Server error
+  expected: Simulated outage returns 503; UI states loading -> error with message (retry possible)
+  observed: states loading -> error; status 503; message "Mock server is unavailable"
+  result:   PASS
+
+[T06] Missing field inside a record
+  expected: Record with price removed is rejected and reported with a reason; it is NOT given a default value; other records still returned
+  observed: 23 returned; rejected [{"index":4,"service_id":"SERVICE-0005","problems":["price missing or not a number > 0"]}]
+  result:   PASS
+
+[T07] Booking with missing / unknown input
+  expected: Missing service_id -> 400 missing_field; unknown service -> 404 not_found; blank customer_name -> 400; unknown route -> 404 no_route
+  observed: 400 missing_field; 404 not_found; 400 missing_field; 404 no_route
+  result:   PASS
+
+[T08] Input parity: CSV vs JSON
+  expected: practice-data.csv and mock-input.json contain identical records (24 x 5 fields) after converting CSV text to numbers
+  observed: csv 24 rows, json 24 rows, identical: true
+  result:   PASS
+
+[T09] Loading state is visible before data arrives
+  expected: With 300 ms latency the first state ("loading") is emitted immediately and "success" only after >= 250 ms
+  observed: loading@0ms, success@301ms
+  result:   PASS
+
+9/9 passed

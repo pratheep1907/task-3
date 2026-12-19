@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service Booking – Mock API Integration (Task 03)</title>
+<style>
+:root{--bg:#f6f1e7;--card:#fffdf8;--ink:#1d2a2e;--mute:#5d6b6f;--line:#ddd3c0;--acc:#0e6b66;--acc-ink:#fff;--bad:#a63a2a;--ok:#2d6a3a;--skel:#e9e1d0}
+@media (prefers-color-scheme:dark){:root{--bg:#12191b;--card:#1a2427;--ink:#ece6d8;--mute:#9aa8aa;--line:#2f3d40;--acc:#4fb7ae;--acc-ink:#0b1415;--bad:#e58a78;--ok:#7cc48a;--skel:#26343a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,"Times New Roman",serif}
+main{max-width:980px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:2rem;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:1.15rem;margin:0 0 10px}
+.sub{color:var(--mute);margin:0 0 22px;font-family:system-ui,sans-serif;font-size:.9rem}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-family:system-ui,sans-serif;font-size:.9rem;margin-bottom:16px}
+select,input,button{font:inherit;font-family:system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.6;cursor:wait}
+.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:18px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-family:system-ui,sans-serif;font-size:.9rem}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+tbody tr.row{cursor:pointer} tbody tr.row:hover,tbody tr.sel{background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.skel td div{height:12px;border-radius:4px;background:linear-gradient(90deg,var(--skel),transparent,var(--skel));background-size:200% 100%;animation:sh 1.1s linear infinite}
+@keyframes sh{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skel td div{animation:none}}
+.msg{font-family:system-ui,sans-serif;padding:12px;border-radius:8px;border:1px dashed var(--line);margin:8px 0}
+.msg.err{color:var(--bad);border-color:var(--bad)} .msg.ok{color:var(--ok);border-color:var(--ok)}
+label{display:block;font-family:system-ui,sans-serif;font-size:.85rem;color:var(--mute);margin:10px 0 4px}
+form input,form select{width:100%}
+form button{margin-top:14px;width:100%}
+pre#log{font-size:.75rem;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:150px;overflow:auto;margin-top:18px}
+footer{margin-top:20px;color:var(--mute);font:.8rem system-ui,sans-serif}
+</style>
+</head>
+<body>
+<main>
+  <h1>Service booking</h1>
+  <p class="sub">Task 03 · Mock API integration · all data is synthetic and served from an in-browser mock (no network).</p>
+
+  <div class="bar">
+    <label for="scenario" style="margin:0">Mock server scenario</label>
+    <select id="scenario">
+      <option value="normal">Normal</option>
+      <option value="empty">Empty response</option>
+      <option value="server_error">Server error (503)</option>
+    </select>
+    <button class="ghost" id="reload">Reload services</button>
+  </div>
+
+  <div class="grid">
+    <section class="card" aria-live="polite">
+      <h2>Services <span id="count" class="sub"></span></h2>
+      <div id="status"></div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>ID</th><th>Name</th><th>Duration (min)</th><th>Price</th><th>Slot</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Book a service</h2>
+      <form id="form" novalidate>
+        <label for="svc">Service</label>
+        <input id="svc" readonly placeholder="Select a service from the list">
+        <label for="slot">Slot</label>
+        <select id="slot"></select>
+        <label for="cust">Your name (use a fictional name)</label>
+        <input id="cust" autocomplete="off" placeholder="e.g. Test Customer">
+        <button id="submit" type="submit">Book</button>
+      </form>
+      <div id="result" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <pre id="log" aria-label="Request log"></pre>
+  <footer>Price currency is not specified in the data dictionary, so no currency symbol is shown.</footer>
+</main>
+
+<script src="src/services-data.js"></script>
+<script src="src/mock-api.js"></script>
+<script src="src/client.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var api = MockApi.create({ data: MOCK_SERVICES, latency: [600, 1200] });
+  var selected = null;
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function log(t) { var el = $('log'); el.textContent = new Date().toLocaleTimeString() + '  ' + t + '\n' + el.textContent; }
+
+  // Log every request/response so loading behaviour is visible.
+  var raw = api.request;
+  api.request = function (m, p, b) {
+    log('→ ' + m + ' ' + p); var t = Date.now();
+    return raw(m, p, b).then(function (r) { log('← ' + r.status + ' (' + (Date.now() - t) + ' ms)'); return r; });
+  };
+
+  MockApi.SLOTS.forEach(function (s) { $('slot').insertAdjacentHTML('beforeend', '<option>' + s + '</option>'); });
+
+  function renderServices(st) {
+    var rows = $('rows'), status = $('status');
+    $('count').textContent = '';
+    if (st.state === 'loading') {
+      status.innerHTML = '<div class="msg">Loading services…</div>';
+      rows.innerHTML = new Array(6).join('<tr class="skel"><td><div></div></td><td><div></div></td><td><div></div></td><td><div></div></td><td><div></div></td></tr>');
+      $('reload').disabled = true; return;
+    }
+    $('reload').disabled = false;
+    if (st.state === 'error') {
+      rows.innerHTML = '';
+      status.innerHTML = '<div class="msg err">Could not load services (' + st.status + '): ' + esc(st.message) + ' <button class="ghost" id="retry">Retry</button></div>';
+      $('retry').onclick = load; return;
+    }
+    if (st.state === 'empty') {
+      rows.innerHTML = '';
+      status.innerHTML = '<div class="msg">No services are available right now.</div>'; return;
+    }
+    status.innerHTML = st.rejected.length ? '<div class="msg err">' + st.rejected.length + ' record(s) rejected by validation and not shown.</div>' : '';
+    $('count').textContent = '(' + st.services.length + ')';
+    rows.innerHTML = st.services.map(function (s) {
+      return '<tr class="row" data-id="' + esc(s.service_id) + '"><td>' + esc(s.service_id) + '</td><td>' + esc(s.name) + '</td><td>' + s.duration_min + '</td><td>' + s.price + '</td><td>' + esc(s.available_slot) + '</td></tr>';
+    }).join('');
+    Array.prototype.forEach.call(rows.querySelectorAll('tr.row'), function (tr) {
+      tr.onclick = function () {
+        var s = st.services.filter(function (x) { return x.service_id === tr.dataset.id; })[0];
+        selected = s; $('svc').value = s.service_id + ' – ' + s.name; $('slot').value = s.available_slot; $('result').innerHTML = '';
+        Array.prototype.forEach.call(rows.children, function (r) { r.classList.toggle('sel', r === tr); });
+      };
+    });
+  }
+
+  function load() { selected = null; $('svc').value = ''; return BookingClient.loadServices(api, renderServices); }
+
+  $('reload').onclick = load;
+  $('scenario').onchange = function () { api.setScenario(this.value); load(); };
+
+  $('form').onsubmit = function (e) {
+    e.preventDefault();
+    var btn = $('submit'), res = $('result');
+    BookingClient.submitBooking(api, { service_id: selected && selected.service_id, slot: $('slot').value, customer_name: $('cust').value }, function (st) {
+      if (st.state === 'submitting') { btn.disabled = true; btn.textContent = 'Booking…'; res.innerHTML = ''; return; }
+      btn.disabled = false; btn.textContent = 'Book';
+      res.innerHTML = st.state === 'confirmed'
+        ? '<div class="msg ok">Confirmed: ' + esc(st.booking.booking_id) + ' · ' + esc(st.booking.service_id) + ' at ' + esc(st.booking.slot) + '</div>'
+        : '<div class="msg err">Booking failed (' + st.status + (st.code ? ' ' + esc(st.code) : '') + '): ' + esc(st.message) + '</div>';
+    });
+  };
+
+  load();
+})();
+</script>
+</body>
+</html>
